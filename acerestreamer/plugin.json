@@ -1,0 +1,64 @@
+{
+  "manifest_version": 2,
+  "name": "AceReStreamer",
+  "version": "0.1.0",
+  "description": "Scrapes AceStream links from HTML, IPTV and API sources into an M3U account that plays through your AceStream engine.",
+  "author": "Kieran Gee",
+  "license": "MIT",
+  "help_url": "https://github.com/kism/AceReStreamer-Dispatcharr",
+  "repo_url": "https://github.com/kism/AceReStreamer-Dispatcharr",
+  "min_dispatcharr_version": "0.34.0",
+  "capabilities": ["background_tasks", "persistent_service", "outbound_network", "celery_dispatch"],
+  "fields": [
+    {
+      "id": "ace_address",
+      "label": "AceStream engine URL",
+      "type": "string",
+      "default": "http://acestream:6878",
+      "help_text": "As reachable from Dispatcharr, this is the URL put in the M3U for every stream."
+    },
+    {
+      "id": "transcode_audio",
+      "label": "Transcode AC3 audio",
+      "type": "boolean",
+      "default": true,
+      "help_text": "Ask the engine to transcode AC3 audio, for clients that can't play it."
+    },
+    {
+      "id": "max_streams",
+      "label": "Max concurrent streams",
+      "type": "number",
+      "default": 4,
+      "help_text": "Set on the M3U account, 0 for unlimited."
+    },
+    {
+      "id": "scrape_interval_minutes",
+      "label": "Scrape interval (minutes)",
+      "type": "number",
+      "default": 60
+    },
+    {
+      "id": "remote_settings_url",
+      "label": "Remote settings URL",
+      "type": "string",
+      "default": "",
+      "help_text": "Optional. URL of an AceReStreamer config export, used instead of the JSON below."
+    },
+    {
+      "id": "scraper_config",
+      "label": "Scraper config (JSON)",
+      "type": "text",
+      "default": "{\n  \"html\": [],\n  \"iptv_m3u8\": [],\n  \"api\": []\n}",
+      "help_text": "The 'scraper' section of an AceReStreamer config, or a whole config export."
+    }
+  ],
+  "actions": [
+    {
+      "id": "scrape_now",
+      "label": "Scrape now",
+      "description": "Scrape all sources, rewrite the playlist and refresh the AceReStreamer M3U account.",
+      "button_label": "Scrape",
+      "async": true
+    }
+  ]
+}

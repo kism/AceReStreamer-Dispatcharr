@@ -1,0 +1,34 @@
+# Dev tooling only, the plugin itself is the acerestreamer/ folder and has no install step.
+# Runtime deps mirror what Dispatcharr ships: requests and lxml.
+[project]
+name = "acerestreamer-dispatcharr"
+version = "0.1.0"
+requires-python = ">=3.13"
+dependencies = ["requests", "lxml"]
+
+[dependency-groups]
+dev = ["pytest", "ruff", "ty", "types-requests", "lxml-stubs"]
+
+[tool.uv]
+package = false
+
+[tool.pytest.ini_options]
+pythonpath = ["."]
+
+[tool.ty.environment]
+python-version = "3.13" # What Dispatcharr runs
+
+[tool.ruff]
+line-length = 120
+
+[tool.ruff.lint]
+select = ["ALL"]
+ignore = [
+    "COM812", # conflict in the formatter
+    "D1",     # Not going to document everything
+    "S101",   # asserts in tests
+    "BLE001", # catch-all around a scrape source / scheduler tick is deliberate
+    "CPY",    # Copyright
+    "INP001", # No __init__.py on purpose, Dispatcharr loads the plugin folder as a package itself
+    "TRY400", # Fine to log exceptions as errors
+]
