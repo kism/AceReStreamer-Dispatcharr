@@ -1,0 +1,26 @@
+# Throwaway Dispatcharr with this checkout mounted as a plugin, see Development in README.md
+name: acerestreamer-dispatcharr-dev
+services:
+  dispatcharr:
+    image: ghcr.io/dispatcharr/dispatcharr:latest
+    ports:
+      - 127.0.0.1:${DISPATCHARR_DEV_PORT:-9191}:9191
+    environment:
+      DISPATCHARR_ENV: aio
+      # Must match the owner of this checkout or the plugin can't be read, set in .env
+      PUID: ${PUID:-1000}
+      PGID: ${PGID:-1000}
+      REDIS_HOST: localhost
+      CELERY_BROKER_URL: redis://localhost:6379/0
+      DISPATCHARR_LOG_LEVEL: debug
+    volumes:
+      - data:/data
+      - ./acerestreamer:/data/plugins/acerestreamer:ro
+      - ./tests/fixtures:/fixtures:ro
+
+  # The plugin's default engine URL, http://acestream:6878, resolves to this
+  acestream:
+    image: ghcr.io/martinbjeldbak/acestream-http-proxy:latest
+
+volumes:
+  data:

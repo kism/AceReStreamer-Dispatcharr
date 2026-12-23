@@ -73,3 +73,22 @@ uv run ty check
 ```
 
 The tests reuse AceReStreamer's scraper fixtures to check that the port matches the original.
+
+### Running it in Dispatcharr
+
+`compose.dev.yml` starts a throwaway Dispatcharr and an AceStream engine, with this checkout mounted as the plugin:
+
+```bash
+printf 'PUID=%s\nPGID=%s\n' "$(id -u)" "$(id -g)" > .env # So Dispatcharr can read the checkout
+docker compose -f compose.dev.yml up -d
+```
+
+Open <http://localhost:9191> (set `DISPATCHARR_DEV_PORT` to change the port), create a user and enable the plugin. After editing code, press refresh on the Plugins page, no restart needed.
+
+To scrape the test fixtures rather than real sites, serve them inside the container and use `http://localhost:8999/playlist1.m3u8` as an `iptv_m3u8` source. Their content ids are fake, so they won't play.
+
+```bash
+docker compose -f compose.dev.yml exec -d dispatcharr python3 -m http.server 8999 -d /fixtures
+```
+
+`docker compose -f compose.dev.yml down -v` deletes everything.
