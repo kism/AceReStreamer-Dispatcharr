@@ -23,13 +23,15 @@ Each stream gets a stable, unique engine `pid`, so several channels can play at 
 
 ## Install
 
-Zip the `acerestreamer` folder:
+Requires Dispatcharr 0.34.0 or later. In Dispatcharr, add this as a plugin repository, then install AceReStreamer from it:
 
-```bash
-zip -r acerestreamer.zip acerestreamer -x '*/__pycache__/*'
+```text
+https://github.com/kism/AceReStreamer-Dispatcharr/releases/latest/download/manifest.json
 ```
 
-Then in Dispatcharr (0.34.0 or later), go to **Plugins → Import**, choose the zip, enable the plugin and approve its capabilities.
+Enable the plugin and approve its capabilities. Dispatcharr shows when an update is available.
+
+To install by hand instead, download `acerestreamer.zip` from the [latest release](https://github.com/kism/AceReStreamer-Dispatcharr/releases/latest) and use **Plugins → Import**.
 
 After the first scrape, enable the new groups for the AceReStreamer account in Dispatcharr's M3U group settings, as you would for any other M3U account.
 
@@ -99,3 +101,7 @@ docker compose -f compose.dev.yml exec -d dispatcharr python3 -m http.server 899
 ```
 
 `docker compose -f compose.dev.yml down -v` deletes everything.
+
+### Releasing
+
+Change the version in `plugin.json`, `plugin.py` and `pyproject.toml`, then run `uv lock`. When that reaches `main` on GitHub, `.github/workflows/release.yml` publishes the release. Pushes that don't change the version aren't released.

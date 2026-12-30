@@ -1,0 +1,58 @@
+# Releases the plugin when the version in plugin.json changes. The release holds the zip and a manifest.json that
+# Dispatcharr can use as a plugin repository. Nothing is committed, main is overwritten by a sync from elsewhere.
+name: Release
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+concurrency: release
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    if: github.server_url == 'https://github.com' # Forgejo reads this folder too
+    runs-on: ubuntu-latest
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Test
+        run: pipx run uv run pytest -q
+
+      - name: Build
+        run: |
+          version=$(jq -r .version acerestreamer/plugin.json)
+          echo "TAG=v$version" >> "$GITHUB_ENV"
+          mkdir dist
+          git archive --format=zip -o dist/acerestreamer.zip HEAD acerestreamer
+          jq --arg repo "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY" \
+            --arg sha256 "$(sha256sum dist/acerestreamer.zip | cut -d ' ' -f 1)" \
+            --arg now "$(date -u +%Y-%m-%dT%H:%M:%SZ)" \
+            '{
+              registry_name: .name,
+              registry_url: $repo,
+              plugins: [{
+                slug: "acerestreamer",
+                name, description, author, license,
+                repo_url: $repo,
+                last_updated: $now,
+                latest_version: .version,
+                latest_url: "\($repo)/releases/download/v\(.version)/acerestreamer.zip",
+                latest_sha256: $sha256,
+                min_dispatcharr_version
+              }]
+            }' acerestreamer/plugin.json > dist/manifest.json
+          cat dist/manifest.json
+
+      - name: Release
+        run: |
+          if gh release view "$TAG" > /dev/null 2>&1; then
+            echo "::notice::$TAG is already released, change the version in plugin.json to release again"
+          else
+            gh release create "$TAG" dist/acerestreamer.zip dist/manifest.json --target "$GITHUB_SHA" --generate-notes
+          fi
