@@ -5,6 +5,7 @@ Fields and actions are declared in plugin.json.
 
 import json
 import threading
+import time
 from pathlib import Path
 from typing import Any
 
@@ -16,6 +17,19 @@ ACCOUNT_NAME = "AceReStreamer"
 M3U_FILENAME = "acerestreamer.m3u"
 INFOHASH_CACHE_FILENAME = "infohash_content_id_cache.json"
 MIN_SCRAPE_INTERVAL_MINUTES = 5
+SETTINGS_POLL_SECONDS = 10
+
+STREAM_PROFILE_NAME = "AceStream (slow start)"
+# Dispatcharr skips a stream that sends nothing for stream_startup_timeout (8s), AceStream is often slower.
+# One null TS packet up front ends that wait, so the longer mid-stream timeout applies. The rest is
+# Dispatcharr's own FFmpeg profile. The URL and user agent are arguments, so the shell never parses them.
+STREAM_PROFILE_COMMAND = "sh"
+STREAM_PROFILE_PARAMETERS = (
+    r"""-c 'printf "\107\037\377\020"; head -c 184 /dev/zero | tr "\000" "\377"; """
+    r"""exec ffmpeg -fflags +genpts+discardcorrupt -user_agent "$1" -i "$2" -map 0 -max_interleave_delta 100K """
+    r"""-c copy -mpegts_flags +pat_pmt_at_frames+resend_headers+initial_discontinuity -f mpegts pipe:1' """
+    r"""sh {userAgent} {streamUrl}"""
+)
 
 
 class Plugin:
@@ -37,16 +51,21 @@ class Plugin:
 
 
 def _schedule_loop(context: dict[str, Any], stop_event: threading.Event) -> None:
-    """Queue a scrape, then sleep for the configured interval, until stopped."""
+    """Queue a scrape at startup, every interval, and when the settings change, until stopped."""
     logger = context["logger"]
+    last_settings: dict[str, Any] | None = None
+    last_scrape = 0.0
     while not stop_event.is_set():
+        # ponytail: polls the settings, Dispatcharr has no hook for when they are saved
         try:
-            context["dispatch_scheduled_task"]("scrape_now", {})
-            minutes = float(context["get_settings"]().get("scrape_interval_minutes") or 60)
+            settings = context["get_settings"]()
+            minutes = max(float(settings.get("scrape_interval_minutes") or 60), MIN_SCRAPE_INTERVAL_MINUTES)
+            if settings != last_settings or time.monotonic() - last_scrape >= minutes * 60:
+                last_settings, last_scrape = settings, time.monotonic()
+                context["dispatch_scheduled_task"]("scrape_now", {})
         except Exception:
             logger.exception("Failed to queue scheduled scrape")
-            minutes = 60
-        stop_event.wait(max(minutes, MIN_SCRAPE_INTERVAL_MINUTES) * 60)
+        stop_event.wait(SETTINGS_POLL_SECONDS)
 
 
 def load_scraper_config(settings: dict[str, Any]) -> dict[str, Any]:
@@ -91,6 +110,13 @@ def scrape_now(context: dict[str, Any]) -> dict[str, Any]:
     tmp_path.replace(m3u_path)
 
     from apps.m3u.models import M3UAccount  # noqa: PLC0415  # ty: ignore[import-not-found] Only importable inside Dispatcharr
+    from core.models import StreamProfile  # noqa: PLC0415  # ty: ignore[import-not-found]
+
+    # Only created, never updated, so edits made in Dispatcharr are kept
+    StreamProfile.objects.get_or_create(
+        name=STREAM_PROFILE_NAME,
+        defaults={"command": STREAM_PROFILE_COMMAND, "parameters": STREAM_PROFILE_PARAMETERS},
+    )
 
     account, _ = M3UAccount.objects.update_or_create(
         name=ACCOUNT_NAME,

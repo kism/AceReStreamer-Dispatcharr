@@ -9,7 +9,7 @@ Each scrape:
 3. writes `acerestreamer.m3u` to the plugin's data directory; each URL is `<engine>/ace/getstream?id=<content_id>&pid=<n>`
 4. creates or updates an M3U account named **AceReStreamer** that points at that file, then refreshes it
 
-Scrapes run on a schedule (default every 60 minutes) and when you press **Scrape now**.
+Scrapes run on a schedule (default every 60 minutes), shortly after you save changed settings, and when you press **Scrape now**.
 
 ## Compared to AceReStreamer
 
@@ -32,6 +32,12 @@ zip -r acerestreamer.zip acerestreamer -x '*/__pycache__/*'
 Then in Dispatcharr (0.34.0 or later), go to **Plugins → Import**, choose the zip, enable the plugin and approve its capabilities.
 
 After the first scrape, enable the new groups for the AceReStreamer account in Dispatcharr's M3U group settings, as you would for any other M3U account.
+
+### Slow streams
+
+AceStream can take longer to start than Dispatcharr's 8 second **Stream Startup Timeout**, so Dispatcharr skips to the next stream. The first successful scrape creates a stream profile, **AceStream (slow start)**, that extends this to about 25 seconds. Assign it to your AceStream channels, or to their groups in the M3U group settings if you use auto channel sync. It applies to every stream in a channel.
+
+The plugin never changes the profile after creating it. To get the default back, delete it and scrape again.
 
 ## Settings
 
