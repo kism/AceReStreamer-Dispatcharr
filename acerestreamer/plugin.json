@@ -1,7 +1,7 @@
 {
   "manifest_version": 2,
   "name": "AceReStreamer",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "description": "Scrapes AceStream links from HTML, IPTV and API sources into an M3U account that plays through your AceStream engine.",
   "author": "Kieran Gee",
   "license": "MIT",
@@ -42,14 +42,52 @@
       "label": "Remote settings URL",
       "type": "string",
       "default": "",
-      "help_text": "Optional. URL of an AceReStreamer config export, used instead of the JSON below."
+      "help_text": "Optional. URL of an AceReStreamer config export. Its sources are added to the tables below on each scrape, marked 🌐. Reload the page to see them."
     },
     {
-      "id": "scraper_config",
-      "label": "Scraper config (JSON)",
-      "type": "text",
-      "default": "{\n  \"html\": [],\n  \"iptv_m3u8\": [],\n  \"api\": []\n}",
-      "help_text": "The 'scraper' section of an AceReStreamer config, or a whole config export."
+      "id": "sources_info",
+      "label": "Sources",
+      "type": "info",
+      "help_text": "Only the URL is required. New rows are enabled when you save, even though they show as unticked until the next scrape. Untick 'On' to skip a source. 🌐 rows come from the remote settings: untick them rather than deleting or editing them, other changes are undone by the next scrape. 'Only include' and 'Exclude' are comma-separated words matched against stream titles, e.g. [UK], [US]. For HTML pages, titles come from elements with the CSS class around each AceStream link; 'Sibling' also looks at the element before each one."
+    },
+    {
+      "id": "iptv_m3u8_sources",
+      "label": "M3U playlists",
+      "type": "table",
+      "default": [],
+      "columns": [
+        { "id": "enabled", "label": "On", "type": "boolean" },
+        { "id": "url", "label": "URL", "type": "string" },
+        { "id": "include_words", "label": "Only include", "type": "string" },
+        { "id": "exclude_words", "label": "Exclude", "type": "string" }
+      ]
+    },
+    {
+      "id": "api_sources",
+      "label": "APIs",
+      "type": "table",
+      "default": [],
+      "columns": [
+        { "id": "enabled", "label": "On", "type": "boolean" },
+        { "id": "url", "label": "URL", "type": "string" },
+        { "id": "include_words", "label": "Only include", "type": "string" },
+        { "id": "exclude_words", "label": "Exclude", "type": "string" }
+      ]
+    },
+    {
+      "id": "html_sources",
+      "label": "HTML pages",
+      "type": "table",
+      "default": [],
+      "columns": [
+        { "id": "enabled", "label": "On", "type": "boolean" },
+        { "id": "url", "label": "URL", "type": "string" },
+        { "id": "target_class", "label": "Title CSS class", "type": "string" },
+        { "id": "check_sibling", "label": "Sibling", "type": "boolean" },
+        { "id": "include_words", "label": "Only include", "type": "string" },
+        { "id": "exclude_words", "label": "Exclude", "type": "string" },
+        { "id": "remove_regex", "label": "Remove from title (regex)", "type": "string" }
+      ]
     }
   ],
   "actions": [

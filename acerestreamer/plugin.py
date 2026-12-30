@@ -4,6 +4,7 @@ Fields and actions are declared in plugin.json.
 """
 
 import json
+import logging
 import threading
 import time
 from pathlib import Path
@@ -13,9 +14,13 @@ import requests
 
 from . import scraper
 
+logger = logging.getLogger(__name__)
+
+PLUGIN_KEY = "acerestreamer"  # The plugin's folder name
 ACCOUNT_NAME = "AceReStreamer"
 M3U_FILENAME = "acerestreamer.m3u"
 INFOHASH_CACHE_FILENAME = "infohash_content_id_cache.json"
+REMOTE_CACHE_FILENAME = "remote_settings_cache.json"
 MIN_SCRAPE_INTERVAL_MINUTES = 5
 SETTINGS_POLL_SECONDS = 10
 
@@ -34,7 +39,7 @@ STREAM_PROFILE_PARAMETERS = (
 
 class Plugin:
     name = "AceReStreamer"
-    version = "0.1.0"
+    version = "0.1.1"
     description = "Scrapes AceStream links from HTML, IPTV and API sources into an M3U account."
     author = "Kieran Gee"
 
@@ -68,16 +73,51 @@ def _schedule_loop(context: dict[str, Any], stop_event: threading.Event) -> None
         stop_event.wait(SETTINGS_POLL_SECONDS)
 
 
-def load_scraper_config(settings: dict[str, Any]) -> dict[str, Any]:
-    """Scraper config from the remote settings URL if set, otherwise the pasted JSON."""
-    remote_url = (settings.get("remote_settings_url") or "").strip()
-    if remote_url:
-        response = requests.get(remote_url, timeout=scraper.HTTP_TIMEOUT)
+def _read_remote_cache(url: str, data_dir: Path) -> dict[str, Any] | None:
+    """Last good config fetched from this URL, if any."""
+    cache_path = data_dir / REMOTE_CACHE_FILENAME
+    if not url or not cache_path.is_file():
+        return None
+    cache = json.loads(cache_path.read_text(encoding="utf-8"))
+    return cache["config"] if cache["url"] == url else None
+
+
+def load_remote_config(url: str, data_dir: Path) -> dict[str, Any]:
+    """Fetch an AceReStreamer config export, falling back to the last good copy."""
+    if not url:
+        return {}
+    try:
+        response = requests.get(url, timeout=scraper.HTTP_TIMEOUT)
         response.raise_for_status()
-        raw = response.json()
-    else:
-        raw = json.loads(settings.get("scraper_config") or "{}")
-    return scraper.load_config(raw)
+        config = response.json()
+        scraper.load_config(config)  # Don't cache a config that can't be used
+    except (requests.RequestException, ValueError, KeyError, TypeError, AttributeError) as e:
+        cached = _read_remote_cache(url, data_dir)
+        if cached is None:
+            msg = f"Remote settings: {e!r}"
+            raise ValueError(msg) from e
+        logger.warning("Using the last good remote settings, fetching them failed: %r", e)
+        return cached
+    tmp_path = data_dir / f"{REMOTE_CACHE_FILENAME}.tmp"
+    tmp_path.write_text(json.dumps({"url": url, "config": config}), encoding="utf-8")
+    tmp_path.replace(data_dir / REMOTE_CACHE_FILENAME)
+    return config
+
+
+def save_remote_rows(settings: dict[str, Any], remote: dict[str, Any]) -> dict[str, Any]:
+    """Show the remote sources in the settings tables, returns the updated settings."""
+    from apps.plugins.models import PluginConfig  # noqa: PLC0415  # ty: ignore[import-not-found]
+    from django.db import transaction  # noqa: PLC0415  # ty: ignore[import-not-found]
+
+    with transaction.atomic():
+        # Read again under a lock, the settings may have been saved since this scrape was queued
+        config = PluginConfig.objects.select_for_update().get(key=PLUGIN_KEY)
+        saved = config.settings or {}
+        updated = saved | scraper.sync_remote_rows(saved, remote)
+        if any(updated[key] != (saved.get(key) or []) for key in updated if key.endswith("_sources")):
+            config.settings = updated
+            config.save(update_fields=["settings", "updated_at"])
+    return settings | updated
 
 
 def scrape_now(context: dict[str, Any]) -> dict[str, Any]:
@@ -88,11 +128,13 @@ def scrape_now(context: dict[str, Any]) -> dict[str, Any]:
     ace_address = settings.get("ace_address") or "http://acestream:6878"
 
     try:
-        cfg = load_scraper_config(settings)
-    except (requests.RequestException, ValueError, KeyError, TypeError) as e:
-        return {"status": "error", "message": f"Invalid scraper config: {e}"}
+        remote = load_remote_config((settings.get("remote_settings_url") or "").strip(), data_dir)
+        settings = save_remote_rows(settings, remote)
+        cfg = scraper.load_config(scraper.merge_settings(settings, remote))
+    except ValueError as e:
+        return {"status": "error", "message": f"Invalid source: {e}"}
     if not cfg["sites"]:
-        return {"status": "error", "message": "No scraper sources configured"}
+        return {"status": "error", "message": "No scraper sources configured, or all are disabled"}
 
     report_progress(5, f"Scraping {len(cfg['sites'])} sources")
     streams = scraper.scrape_all(cfg, ace_address, data_dir / INFOHASH_CACHE_FILENAME)

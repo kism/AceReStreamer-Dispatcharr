@@ -1,5 +1,6 @@
 """Tests for the scheduler and the stream profile."""
 
+import json
 import logging
 import shlex
 import subprocess
@@ -17,9 +18,9 @@ def test_schedule_loop(monkeypatch: pytest.MonkeyPatch) -> None:
     polls: list[tuple[float, dict[str, Any]]] = [
         (1000, {}),
         (1010, {}),
-        (1020, {"remote_settings_url": "http://pytest.internal"}),
-        (1030, {"remote_settings_url": "http://pytest.internal"}),
-        (1020 + 3600, {"remote_settings_url": "http://pytest.internal"}),
+        (1020, {"iptv_m3u8_sources": [{"url": "http://pytest.internal"}]}),
+        (1030, {"iptv_m3u8_sources": [{"url": "http://pytest.internal"}]}),
+        (1020 + 3600, {"iptv_m3u8_sources": [{"url": "http://pytest.internal"}]}),
     ]
     scraped_at: list[float] = []
     current = 0
@@ -62,3 +63,27 @@ def test_stream_profile_command(tmp_path: Path) -> None:
     ffmpeg_args = output[188:].decode().splitlines()
     assert ffmpeg_args[ffmpeg_args.index("-user_agent") + 1] == values["{userAgent}"]
     assert ffmpeg_args[ffmpeg_args.index("-i") + 1] == values["{streamUrl}"]
+
+
+def test_remote_settings(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """The last good copy is used when a fetch fails."""
+    url = "http://pytest.internal/config.json"
+    config = {"scraper": {"api": [{"name": "Remote API", "url": "http://api.internal/all"}]}}
+
+    def respond(body: bytes, status: int = 200) -> None:
+        response = plugin.requests.Response()
+        response.status_code, response._content = status, body  # noqa: SLF001
+        monkeypatch.setattr(plugin.requests, "get", lambda *_, **__: response)
+
+    assert plugin.load_remote_config("", tmp_path) == {}
+    respond(b"nope", 500)
+    with pytest.raises(ValueError, match="Remote settings"):
+        plugin.load_remote_config(url, tmp_path)
+
+    respond(json.dumps(config).encode())
+    assert plugin.load_remote_config(url, tmp_path) == config
+    for body, status in ((b"", 500), (b"not json", 200), (b"[]", 200), (b'{"api": [{"url": "ftp://x"}]}', 200)):
+        respond(body, status)
+        assert plugin.load_remote_config(url, tmp_path) == config
+        with pytest.raises(ValueError, match="Remote settings"):
+            plugin.load_remote_config(f"{url}?other", tmp_path)

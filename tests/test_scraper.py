@@ -1,6 +1,7 @@
 """Parity checks against AceReStreamer's own scraper tests, using the same fixtures."""
 
 from pathlib import Path
+from typing import Any
 
 import pytest
 
@@ -67,8 +68,28 @@ def test_load_config() -> None:
     assert SITES["playlist_infohash_1.m3u8"]["name"] == "http-pytest-internal-playlist-infohash-1-m3u8"
     assert SITES["site4.html"]["title_filter"]["regex_postprocessing"] == ["Server \\d+: "]
     assert scraper.load_config({"html": []})["category_mapping"] == scraper.DEFAULT_CATEGORY_MAPPING
-    with pytest.raises(ValueError, match="Duplicate"):
-        scraper.load_config({"html": [{"name": "a", "url": "http://x"}], "api": [{"name": "a", "url": "http://y"}]})
+    with pytest.raises(ValueError, match="ftp://x"):
+        scraper.load_config({"api": [{"url": "ftp://x"}]})
+    with pytest.raises(ValueError, match="regex for http://x"):
+        scraper.load_config({"html": [{"url": "http://x", "title_filter": {"regex_postprocessing": "("}}]})
+
+
+def test_merge_settings() -> None:
+    remote = {"scraper": {"api": [{"url": "http://remote"}], "category_mapping": {"a": ["b"]}}}
+    settings = {
+        "api_sources": [{"url": " http://local ", "include_words": " [UK], ,[US],"}, {}, {"url": None}, {"url": " "}],
+        "html_sources": [{"url": "http://x", "target_class": "c", "check_sibling": True, "remove_regex": "a, b"}],
+        "iptv_m3u8_sources": None,
+    }
+    cfg = scraper.load_config(scraper.merge_settings(settings, remote))
+    html, remote_api, local_api = cfg["sites"]
+    assert html["html_filter"] == {"target_class": "c", "check_sibling": True}
+    assert html["title_filter"]["regex_postprocessing"] == ["a, b"]
+    assert [remote_api["url"], local_api["url"]] == ["http://remote", "http://local"]
+    assert local_api["title_filter"]["include_words"] == ["[UK]", "[US]"]
+    assert local_api["title_filter"]["exclude_words"] == []
+    assert cfg["category_mapping"] == {"a": ["b"]}
+    assert scraper.load_config(scraper.merge_settings({}, {}))["sites"] == []
 
 
 def test_html_site1() -> None:
@@ -209,3 +230,37 @@ def test_plugin_imports_without_django() -> None:
     from acerestreamer import plugin  # noqa: PLC0415
 
     assert plugin.Plugin().run("nope", {}, {})["status"] == "error"
+
+
+def test_sync_remote_rows() -> None:
+    def urls(settings: dict[str, Any]) -> list[str]:
+        return [site["url"] for site in scraper.load_config(scraper.merge_settings(settings, remote))["sites"]]
+
+    title_filter = {"always_exclude_words": ["x"], "exclude_words": ["y"], "include_words": ["[UK]", "[US]"]}
+    remote = {"scraper": {"api": [{"url": "http://r1", "title_filter": title_filter}, {"url": "http://r2"}]}}
+    own = {"url": "http://own"}
+
+    rows = scraper.sync_remote_rows({"api_sources": [own]}, remote)
+    assert rows["html_sources"] == []
+    r1, r2, last = rows["api_sources"]
+    assert (r1["remote"], r1["url"], r1["enabled"]) == (scraper.REMOTE_MARKER, "🌐 http://r1", True)
+    assert (r1["include_words"], r1["exclude_words"]) == ("[UK], [US]", "x, y")
+    assert last == own | {"enabled": True}  # New rows are enabled
+    assert urls({"api_sources": [own]})[-1] == "http://own"  # Even before that is filled in
+    assert scraper.sync_remote_rows(rows, remote) == rows  # Settles, or every scrape would queue another
+    assert urls(rows) == ["http://r1", "http://r2", "http://own"]
+
+    # Rows saved before the URL had a prefix
+    assert scraper.sync_remote_rows({"api_sources": [r1 | {"url": "http://r1", "enabled": False}, r2]}, remote) == {
+        **rows,
+        "api_sources": [r1 | {"enabled": False}, r2],
+    }
+
+    # The toggle is kept, other edits and deletes are undone
+    disabled = r1 | {"enabled": False}
+    edited = {"api_sources": [disabled | {"include_words": "edited"}, own | {"enabled": False}]}
+    synced = scraper.sync_remote_rows(edited, remote)
+    assert synced["api_sources"] == [disabled, r2, own | {"enabled": False}]
+    assert urls(synced) == ["http://r2"]
+
+    assert scraper.sync_remote_rows(synced, {})["api_sources"] == [own | {"enabled": False}]  # Remote URL cleared

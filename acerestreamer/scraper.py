@@ -83,6 +83,95 @@ class FoundAceStream:
 
 
 # region Config
+SOURCE_TYPES = ("iptv_m3u8", "api", "html")  # Keys in an AceReStreamer config, settings tables are <key>_sources
+# Rows from the remote settings have this as "remote", which has no column so Dispatcharr keeps it but does not show it
+REMOTE_MARKER = "🌐"
+REMOTE_URL_PREFIX = f"{REMOTE_MARKER} "
+
+
+def sync_remote_rows(settings: dict[str, Any], remote: dict[str, Any]) -> dict[str, list[dict[str, Any]]]:
+    """Build the settings tables with a row for each remote source, keeping the user's own rows and enabled toggles."""
+    remote = remote.get("scraper", remote)
+    tables = {}
+    for key in SOURCE_TYPES:
+        rows = settings.get(f"{key}_sources") or []
+        disabled = _disabled_remote_urls(rows)
+        tables[f"{key}_sources"] = [
+            *(_site_to_row(site, enabled=site["url"] not in disabled) for site in remote.get(key) or []),
+            # Dispatcharr leaves the toggle out of new rows and shows it as off, so fill in the default
+            *({"enabled": True} | row for row in rows if row.get("remote") != REMOTE_MARKER),
+        ]
+    return tables
+
+
+def merge_settings(settings: dict[str, Any], remote: dict[str, Any]) -> dict[str, Any]:
+    """Add the user's own sources to an AceReStreamer config (or {}), leaving out any that are disabled.
+
+    Remote sources come from the config rather than their rows, which can't hold every filter.
+    """
+    remote = remote.get("scraper", remote)
+    sources = {}
+    for key in SOURCE_TYPES:
+        rows = settings.get(f"{key}_sources") or []
+        disabled = _disabled_remote_urls(rows)
+        sources[key] = [
+            *(site for site in remote.get(key) or [] if site["url"] not in disabled),
+            *(
+                _row_to_site(row)
+                for row in rows
+                if (row.get("url") or "").strip() and row.get("enabled", True) and row.get("remote") != REMOTE_MARKER
+            ),
+        ]
+    return remote | sources
+
+
+def _disabled_remote_urls(rows: list[dict[str, Any]]) -> set[str]:
+    return {
+        (row.get("url") or "").removeprefix(REMOTE_URL_PREFIX)
+        for row in rows
+        if row.get("remote") == REMOTE_MARKER and not row.get("enabled", True)
+    }
+
+
+def _site_to_row(site: dict[str, Any], *, enabled: bool) -> dict[str, Any]:
+    """Convert a site config to a settings table row, for display."""
+    title_filter = site.get("title_filter") or {}
+    html_filter = site.get("html_filter") or {}
+    regexes = title_filter.get("regex_postprocessing") or []
+    return {
+        "remote": REMOTE_MARKER,
+        "enabled": enabled,
+        "url": f"{REMOTE_URL_PREFIX}{site['url']}",
+        "target_class": html_filter.get("target_class") or "",
+        "check_sibling": bool(html_filter.get("check_sibling")),
+        "include_words": ", ".join(title_filter.get("include_words") or []),
+        "exclude_words": ", ".join(
+            [*(title_filter.get("always_exclude_words") or []), *(title_filter.get("exclude_words") or [])]
+        ),
+        "remove_regex": regexes if isinstance(regexes, str) else "|".join(r for r in regexes if r),
+    }
+
+
+def _row_to_site(row: dict[str, Any]) -> dict[str, Any]:
+    """Convert a settings table row, where any column can be missing, to an AceReStreamer site config."""
+    return {
+        "url": row["url"].strip(),
+        "title_filter": {
+            "include_words": _split_words(row.get("include_words")),
+            "exclude_words": _split_words(row.get("exclude_words")),
+            "regex_postprocessing": row.get("remove_regex"),
+        },
+        "html_filter": {
+            "target_class": (row.get("target_class") or "").strip(),
+            "check_sibling": row.get("check_sibling"),
+        },
+    }
+
+
+def _split_words(value: str | None) -> list[str]:
+    return [word.strip() for word in (value or "").split(",") if word.strip()]
+
+
 def load_config(raw: dict[str, Any]) -> dict[str, Any]:
     """Normalise an AceReStreamer `scraper` config, or a config export that wraps one under "scraper"."""
     cfg = raw.get("scraper", raw)
@@ -91,12 +180,6 @@ def load_config(raw: dict[str, Any]) -> dict[str, Any]:
         *(_load_site(s, "iptv") for s in cfg.get("iptv_m3u8", [])),
         *(_load_site(s, "api") for s in cfg.get("api", [])),
     ]
-    site_names = [site["name"] for site in sites]
-    duplicates = {name for name in site_names if site_names.count(name) > 1}
-    if duplicates:
-        msg = f"Duplicate scraper site names: {sorted(duplicates)}"
-        raise ValueError(msg)
-
     return {
         "sites": sites,
         "content_id_infohash_name_overrides": cfg.get("content_id_infohash_name_overrides") or {},
@@ -106,6 +189,9 @@ def load_config(raw: dict[str, Any]) -> dict[str, Any]:
 
 def _load_site(site: dict[str, Any], site_type: str) -> dict[str, Any]:
     url: str = site["url"]
+    if not url.startswith(("http://", "https://")):
+        msg = f"URL must start with http:// or https://: {url}"
+        raise ValueError(msg)
     if site_type == "api":
         url = url.removesuffix("/")
 
@@ -113,6 +199,12 @@ def _load_site(site: dict[str, Any], site_type: str) -> dict[str, Any]:
     regexes = title_filter.get("regex_postprocessing") or []
     if isinstance(regexes, str):
         regexes = [regexes]
+    for regex in regexes:
+        try:
+            re.compile(regex)
+        except re.error as e:
+            msg = f"Invalid title regex for {url}: {e}"
+            raise ValueError(msg) from e
     html_filter = site.get("html_filter") or {}
 
     return {

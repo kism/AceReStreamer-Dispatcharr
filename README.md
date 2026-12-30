@@ -47,25 +47,26 @@ The plugin never changes the profile after creating it. To get the default back,
 | Transcode AC3 audio | on | `transcode_ac3` on the engine URL |
 | Max concurrent streams | 4 | Set on the M3U account |
 | Scrape interval (minutes) | 60 | Minimum 5 |
-| Remote settings URL | | An AceReStreamer config export. When set, it is used instead of the JSON below. |
-| Scraper config (JSON) | | AceReStreamer's `scraper` section, or a whole config export |
+| Remote settings URL | | An AceReStreamer config export, see below |
 
-Existing AceReStreamer configs work unchanged. `content_id_infohash_name_overrides` and `category_mapping` are honoured. Example:
+Add sources with **Add row** in the table for their type: **M3U playlists**, **APIs** (infohash APIs) or **HTML pages**. Only the URL is required.
 
-```json
-{
-  "html": [
-    {
-      "name": "Some site",
-      "url": "https://example.com/streams",
-      "html_filter": {"target_class": "stream-title", "check_sibling": true},
-      "title_filter": {"exclude_words": ["test"], "regex_postprocessing": ["Server \\d+: "]}
-    }
-  ],
-  "iptv_m3u8": [{"name": "A playlist", "url": "https://example.com/ace.m3u8"}],
-  "api": [{"name": "An API", "url": "https://example.com/api/streams"}]
-}
-```
+| Column | |
+|---|---|
+| On | Ticked by default, untick to skip this source. A new row shows as unticked until the scrape after you save it, but is still used |
+| Only include | Comma-separated words, a title must contain at least one, e.g. `[UK], [US]` |
+| Exclude | Comma-separated words, titles containing any are skipped, even if included above |
+| Title CSS class | HTML only. Class of the elements around each AceStream link that hold its title. Blank matches elements without a class |
+| Sibling | HTML only. Also look at the element before each of those around the link |
+| Remove from title (regex) | HTML only, e.g. `Server \d+: ` |
+
+### Remote settings
+
+Sources from the remote settings URL are used as well as the ones in the tables. AceReStreamer configs work unchanged, including every title filter, `content_id_infohash_name_overrides` and `category_mapping`, which also apply to sources in the tables.
+
+Each scrape copies the remote sources into the tables, with a 🌐 before the URL; reload the page to see them. To stop using one, untick **On**, which is remembered. Any other edit to a 🌐 row, including deleting it, is undone by the next scrape. Clearing the URL removes them.
+
+Always include words aren't shown in the tables, but are still used. If the URL can't be fetched, the last good copy is used.
 
 ## Development
 
@@ -89,9 +90,9 @@ printf 'PUID=%s\nPGID=%s\n' "$(id -u)" "$(id -g)" > .env # So Dispatcharr can re
 docker compose -f compose.dev.yml up -d
 ```
 
-Open <http://localhost:9191> (set `DISPATCHARR_DEV_PORT` to change the port), create a user and enable the plugin. After editing code, press refresh on the Plugins page, no restart needed.
+Open <http://localhost:9191> (set `DISPATCHARR_DEV_PORT` to change the port), create a user and enable the plugin. After editing code, use **Reload Plugin**, no restart needed.
 
-To scrape the test fixtures rather than real sites, serve them inside the container and use `http://localhost:8999/playlist1.m3u8` as an `iptv_m3u8` source. Their content ids are fake, so they won't play.
+To scrape the test fixtures rather than real sites, serve them inside the container and add `http://localhost:8999/playlist1.m3u8` under **M3U playlists**. Their content ids are fake, so they won't play.
 
 ```bash
 docker compose -f compose.dev.yml exec -d dispatcharr python3 -m http.server 8999 -d /fixtures
